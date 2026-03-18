@@ -1,0 +1,19 @@
+import { auth } from "@/lib/auth";
+import { getAllEquipment } from "@/lib/db";
+import { redirect } from "next/navigation";
+import { DashboardClient } from "./DashboardClient";
+
+export default async function DashboardPage() {
+  const session = await auth();
+  if (!session) redirect("/login");
+
+  const equipment = getAllEquipment();
+
+  return (
+    <DashboardClient
+      initialData={equipment}
+      role={session.user.role}
+      userName={session.user.name ?? ""}
+    />
+  );
+}
