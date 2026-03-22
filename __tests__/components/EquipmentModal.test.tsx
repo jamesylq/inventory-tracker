@@ -19,7 +19,7 @@ import type { EquipmentDetail } from "@/lib/types";
 const mockAvailable: EquipmentDetail = {
   id: 1,
   name: "Sony Projector",
-  category: "A/V",
+  tags: ["A/V"],
   description: null,
   serial_number: "SN-001",
   purchase_date: "2024-01-01",
@@ -65,10 +65,13 @@ function mockFetch(data: EquipmentDetail) {
   if (!global.fetch) {
     global.fetch = jest.fn();
   }
-  jest.spyOn(global, "fetch").mockResolvedValue({
-    ok: true,
-    json: async () => data,
-  } as Response);
+  jest.spyOn(global, "fetch").mockImplementation((input) => {
+    const url = String(input);
+    if (url.includes("/api/tags")) {
+      return Promise.resolve({ ok: true, json: async () => [] } as Response);
+    }
+    return Promise.resolve({ ok: true, json: async () => data } as Response);
+  });
 }
 
 afterEach(() => {
@@ -106,7 +109,7 @@ describe("EquipmentModal — Admin role", () => {
     expect(screen.getByText("Delete")).toBeInTheDocument();
   });
 
-  test("shows checkout form in history tab when status is Available", async () => {
+  test("shows checkout form when Check Out button is clicked", async () => {
     mockFetch(mockAvailable);
     render(
       <EquipmentModal
@@ -119,8 +122,8 @@ describe("EquipmentModal — Admin role", () => {
     );
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByText("Checkout History"));
-    expect(screen.getByText("Check Out This Item")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("checkout-button"));
+    expect(screen.getByTestId("checkout-section-header")).toBeInTheDocument();
     expect(screen.getByLabelText(/Checked out by/i)).toBeInTheDocument();
   });
 
@@ -137,7 +140,6 @@ describe("EquipmentModal — Admin role", () => {
     );
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByText("Checkout History"));
     expect(screen.getByText("Mark as Returned")).toBeInTheDocument();
     expect(screen.getAllByText("Alice Johnson").length).toBeGreaterThanOrEqual(1);
   });
@@ -186,7 +188,7 @@ describe("EquipmentModal — Viewer role", () => {
       />
     );
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
-    await userEvent.click(screen.getByText("Checkout History"));
-    expect(screen.getByText("Check Out This Item")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("checkout-button"));
+    expect(screen.getByTestId("checkout-section-header")).toBeInTheDocument();
   });
 });

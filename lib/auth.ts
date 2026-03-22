@@ -7,7 +7,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt" },
   callbacks: {
     async signIn({ user, account }) {
-      if (account?.provider !== "google") return false;
+      const allowedProviders = ["google", "microsoft-entra-id"];
+      if (!account?.provider || !allowedProviders.includes(account.provider)) return false;
       if (!user.email || !user.name || !account.providerAccountId) return false;
 
       upsertUser({
@@ -15,6 +16,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: user.email,
         google_id: account.providerAccountId,
         image: user.image ?? null,
+        provider: account.provider,
       });
 
       return true;

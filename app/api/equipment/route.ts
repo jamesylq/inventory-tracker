@@ -5,7 +5,7 @@ import { z } from "zod";
 
 const CreateEquipmentSchema = z.object({
   name: z.string().min(1),
-  category: z.string().min(1),
+  tags: z.array(z.string().min(1)).min(1, "At least one tag is required"),
   description: z.string().optional(),
   serial_number: z.string().optional(),
   purchase_date: z.string().optional(),

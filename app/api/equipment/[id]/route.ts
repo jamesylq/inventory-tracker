@@ -5,7 +5,7 @@ import { z } from "zod";
 
 const UpdateEquipmentSchema = z.object({
   name: z.string().min(1).optional(),
-  category: z.string().min(1).optional(),
+  tags: z.array(z.string().min(1)).optional(),
   description: z.string().optional(),
   serial_number: z.string().optional(),
   purchase_date: z.string().optional(),

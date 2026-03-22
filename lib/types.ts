@@ -8,6 +8,11 @@ export type EquipmentStatus =
   | "Under Maintenance"
   | "Retired";
 
+export interface Tag {
+  id: number;
+  name: string;
+}
+
 export interface User {
   id: number;
   name: string;
@@ -15,13 +20,14 @@ export interface User {
   google_id: string | null;
   image: string | null;
   role: Role;
+  provider: string | null;
   created_at: string;
 }
 
 export interface Equipment {
   id: number;
   name: string;
-  category: string;
+  tags: string[];
   description: string | null;
   serial_number: string | null;
   purchase_date: string | null;

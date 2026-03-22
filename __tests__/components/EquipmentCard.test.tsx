@@ -12,7 +12,7 @@ import type { Equipment } from "@/lib/types";
 const baseEquipment: Equipment = {
   id: 1,
   name: "Dell Laptop",
-  category: "IT",
+  tags: ["IT"],
   description: "A laptop",
   serial_number: "SN-001",
   purchase_date: "2023-01-01",

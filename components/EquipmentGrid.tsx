@@ -18,14 +18,15 @@ interface EquipmentGridProps {
   initialData: Equipment[];
   role: Role;
   onAddNew?: () => void;
+  userName?: string;
 }
 
 const ALL = "all";
 
-export function EquipmentGrid({ initialData, role, onAddNew }: EquipmentGridProps) {
+export function EquipmentGrid({ initialData, role, onAddNew, userName }: EquipmentGridProps) {
   const [items, setItems] = useState<Equipment[]>(initialData);
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState(ALL);
+  const [tagFilter, setTagFilter] = useState(ALL);
   const [statusFilter, setStatusFilter] = useState(ALL);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -37,16 +38,18 @@ export function EquipmentGrid({ initialData, role, onAddNew }: EquipmentGridProp
   }, []);
 
   // Derive filter options
-  const categories = Array.from(new Set(items.map((i) => i.category)));
+  const tags = Array.from(new Set(items.flatMap((i) => i.tags))).sort();
   const statuses = ["Available", "Checked Out", "Under Maintenance", "Retired"];
 
   const filtered = items.filter((item) => {
+    const q = search.toLowerCase();
     const matchSearch =
-      item.name.toLowerCase().includes(search.toLowerCase()) ||
-      item.location.toLowerCase().includes(search.toLowerCase());
-    const matchCategory = categoryFilter === ALL || item.category === categoryFilter;
+      item.name.toLowerCase().includes(q) ||
+      item.location.toLowerCase().includes(q) ||
+      item.tags.some((t) => t.toLowerCase().includes(q));
+    const matchTag = tagFilter === ALL || item.tags.includes(tagFilter);
     const matchStatus = statusFilter === ALL || item.status === statusFilter;
-    return matchSearch && matchCategory && matchStatus;
+    return matchSearch && matchTag && matchStatus;
   });
 
   function openModal(id: number) {
@@ -59,20 +62,20 @@ export function EquipmentGrid({ initialData, role, onAddNew }: EquipmentGridProp
       {/* Filter bar */}
       <div className="flex flex-wrap gap-3 mb-6 items-center">
         <Input
-          placeholder="Search by name or location…"
+          placeholder="Search by name, location or tag…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="max-w-xs"
         />
-        <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v ?? ALL)}>
+        <Select value={tagFilter} onValueChange={(v) => setTagFilter(v ?? ALL)}>
           <SelectTrigger className="w-44">
-            <SelectValue placeholder="Category" />
+            <SelectValue placeholder="Tag" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>All Categories</SelectItem>
-            {categories.map((c) => (
-              <SelectItem key={c} value={c}>
-                {c}
+            <SelectItem value={ALL}>All Tags</SelectItem>
+            {tags.map((t) => (
+              <SelectItem key={t} value={t}>
+                {t}
               </SelectItem>
             ))}
           </SelectContent>
@@ -116,6 +119,7 @@ export function EquipmentGrid({ initialData, role, onAddNew }: EquipmentGridProp
         equipmentId={selectedId}
         open={modalOpen}
         role={role}
+        userName={userName}
         onClose={() => setModalOpen(false)}
         onUpdated={refresh}
       />

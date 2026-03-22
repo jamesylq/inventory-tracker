@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -20,10 +20,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { TagMultiSelect } from "@/components/TagMultiSelect";
+import type { Tag } from "@/lib/types";
 
 const AddSchema = z.object({
   name: z.string().min(1),
-  category: z.string().min(1),
+  tags: z.array(z.string().min(1)).min(1, "Please select at least one tag"),
   description: z.string().optional(),
   serial_number: z.string().optional(),
   purchase_date: z.string().optional(),
@@ -42,16 +44,27 @@ interface AddEquipmentModalProps {
 }
 
 export function AddEquipmentModal({ open, onClose, onCreated }: AddEquipmentModalProps) {
+  const [availableTags, setAvailableTags] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch("/api/tags")
+      .then((r) => r.json())
+      .then((data: Tag[]) => setAvailableTags(data.map((t) => t.name)));
+  }, []);
+
   const {
     register,
     handleSubmit,
     reset,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<AddFormValues, unknown, AddFormValues>({
     resolver: zodResolver(AddSchema) as import("react-hook-form").Resolver<AddFormValues>,
-    defaultValues: { condition: "Good", quantity: 1, status: "Available" },
+    defaultValues: { condition: "Good", quantity: 1, status: "Available", tags: [] },
   });
+
+  const watchedTags = watch("tags") ?? [];
 
   async function onSubmit(data: AddFormValues) {
     const res = await fetch("/api/equipment", {
@@ -83,9 +96,14 @@ export function AddEquipmentModal({ open, onClose, onCreated }: AddEquipmentModa
               {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="new-category">Category *</Label>
-              <Input id="new-category" {...register("category")} />
-              {errors.category && <p className="text-xs text-destructive">{errors.category.message}</p>}
+              <Label>Tags *</Label>
+              <TagMultiSelect
+                value={watchedTags}
+                onChange={(tags) => setValue("tags", tags, { shouldValidate: true })}
+                available={availableTags}
+                placeholder="Search tags\u2026"
+              />
+              {errors.tags && <p className="text-xs text-destructive">{errors.tags.message}</p>}
             </div>
             <div className="space-y-1 col-span-2">
               <Label htmlFor="new-description">Description</Label>
@@ -129,10 +147,11 @@ export function AddEquipmentModal({ open, onClose, onCreated }: AddEquipmentModa
             </div>
           </div>
           <Button type="submit" disabled={isSubmitting} className="w-full">
-            {isSubmitting ? "Creating…" : "Create Equipment"}
+            {isSubmitting ? "Creating\u2026" : "Create Equipment"}
           </Button>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
+

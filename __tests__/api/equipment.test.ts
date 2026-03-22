@@ -1,5 +1,6 @@
 /**
  * Unit tests for equipment query helpers in lib/db.ts.
+ * Domain: AV CCA — laptops and SD cards.
  * Uses an in-memory SQLite database — no filesystem side effects.
  */
 
@@ -7,7 +8,7 @@ import Database from "better-sqlite3";
 import { initDb } from "@/lib/db";
 import type { Condition, EquipmentStatus } from "@/lib/types";
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
+// ── Helpers ─────────────────────────────────────────────────────────────────────────
 
 function makeMemoryDb() {
   const db = new Database(":memory:");
@@ -22,32 +23,40 @@ function insertEquipment(
   db: Database.Database,
   overrides: Partial<{
     name: string;
-    category: string;
+    tags: string[];
     condition: Condition;
     quantity: number;
     location: string;
     status: EquipmentStatus;
   }> = {}
 ) {
-  const data = {
-    name: "Test Device",
-    category: "IT",
+  const { tags = ["Laptop"], ...rest } = {
+    name: "Kamera",
+    tags: ["Laptop"],
     description: null,
     serial_number: null,
     purchase_date: null,
     condition: "Good" as Condition,
     quantity: 1,
-    location: "Room A",
+    location: "AV Storage Room",
     status: "Available" as EquipmentStatus,
     ...overrides,
   };
   const result = db
     .prepare(
-      `INSERT INTO equipment (name, category, description, serial_number, purchase_date, condition, quantity, location, status)
-       VALUES (@name, @category, @description, @serial_number, @purchase_date, @condition, @quantity, @location, @status)`
+      `INSERT INTO equipment (name, description, serial_number, purchase_date, condition, quantity, location, status)
+       VALUES (@name, @description, @serial_number, @purchase_date, @condition, @quantity, @location, @status)`
     )
-    .run(data);
-  return result.lastInsertRowid as number;
+    .run(rest);
+  const id = result.lastInsertRowid as number;
+  // Ensure tags exist and link them
+  for (const tagName of tags) {
+    db.prepare("INSERT OR IGNORE INTO tags (name) VALUES (?)").run(tagName);
+    db.prepare(
+      "INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) SELECT ?, id FROM tags WHERE name = ?"
+    ).run(id, tagName);
+  }
+  return id;
 }
 
 function getEquipmentRow(db: Database.Database, id: number) {
@@ -62,14 +71,14 @@ function insertCheckout(
   return db
     .prepare(
       `INSERT INTO checkouts (equipment_id, checked_out_by_name, returned_at)
-       VALUES (?, 'Tester', ?)`
+       VALUES (?, 'AV Member', ?)`
     )
     .run(equipment_id, returned_at).lastInsertRowid as number;
 }
 
-// ── Tests ──────────────────────────────────────────────────────────────────────
+// ── Tests ───────────────────────────────────────────────────────────────────────────
 
-describe("Equipment DB helpers (in-memory SQLite)", () => {
+describe("Equipment DB helpers (in-memory SQLite) — AV CCA", () => {
   let db: Database.Database;
 
   beforeEach(() => {
@@ -80,39 +89,49 @@ describe("Equipment DB helpers (in-memory SQLite)", () => {
     db.close();
   });
 
-  // ── CREATE ─────────────────────────────────────────────────────────────────
+  // ── CREATE ─────────────────────────────────────────────────────────────────────
 
-  test("creates an equipment item and returns its id", () => {
+  test("creates a laptop and returns its id", () => {
     const id = insertEquipment(db);
     expect(id).toBeGreaterThan(0);
     const row = getEquipmentRow(db, id);
     expect(row).toBeDefined();
-    expect(row!.name).toBe("Test Device");
+    expect(row!.name).toBe("Kamera");
     expect(row!.status).toBe("Available");
   });
 
-  test("creates equipment with all optional fields", () => {
+  test("creates an SD card with all optional fields", () => {
     const id = insertEquipment(db, {
-      name: "Oscilloscope",
-      category: "Lab",
+      name: "SD-V-1",
+      tags: ["SD Card (Video)"],
       condition: "New",
-      quantity: 2,
-      location: "Lab 1",
-      status: "Under Maintenance",
+      quantity: 1,
+      location: "AV Storage Room – SD Card Wallet",
+      status: "Available",
     });
     const row = getEquipmentRow(db, id);
+    expect(row!.name).toBe("SD-V-1");
+    const tagRow = db.prepare("SELECT t.name FROM tags t JOIN equipment_tags et ON et.tag_id = t.id WHERE et.equipment_id = ?").get(id) as { name: string } | undefined;
+    expect(tagRow?.name).toBe("SD Card (Video)");
     expect(row!.condition).toBe("New");
-    expect(row!.quantity).toBe(2);
-    expect(row!.status).toBe("Under Maintenance");
   });
 
-  // ── READ ───────────────────────────────────────────────────────────────────
+  test("creates a photo SD card item", () => {
+    const id = insertEquipment(db, {
+      name: "SD-P-3",
+      tags: ["SD Card (Photo)"],
+    });
+    const tagRow = db.prepare("SELECT t.name FROM tags t JOIN equipment_tags et ON et.tag_id = t.id WHERE et.equipment_id = ?").get(id) as { name: string } | undefined;
+    expect(tagRow?.name).toBe("SD Card (Photo)");
+  });
 
-  test("retrieves equipment by id", () => {
-    const id = insertEquipment(db, { name: "Projector" });
+  // ── READ ──────────────────────────────────────────────────────────────────────────
+
+  test("retrieves laptop by id", () => {
+    const id = insertEquipment(db, { name: "Middle Earth" });
     const row = getEquipmentRow(db, id);
     expect(row).not.toBeNull();
-    expect(row!.name).toBe("Projector");
+    expect(row!.name).toBe("Middle Earth");
   });
 
   test("returns undefined for non-existent id", () => {
@@ -121,63 +140,74 @@ describe("Equipment DB helpers (in-memory SQLite)", () => {
   });
 
   test("retrieves all equipment ordered by updated_at desc", () => {
-    insertEquipment(db, { name: "First" });
-    insertEquipment(db, { name: "Second" });
+    insertEquipment(db, { name: "DJ" });
+    insertEquipment(db, { name: "SD-V-1", tags: ["SD Card (Video)"] });
     const rows = db.prepare("SELECT * FROM equipment ORDER BY updated_at DESC").all() as Record<string, unknown>[];
     expect(rows.length).toBe(2);
   });
 
-  // ── UPDATE ─────────────────────────────────────────────────────────────────
+  // ── UPDATE ─────────────────────────────────────────────────────────────────────
 
-  test("updates equipment fields", () => {
-    const id = insertEquipment(db, { name: "Old Name", location: "Old Location" });
-    db.prepare("UPDATE equipment SET name = ?, location = ?, updated_at = datetime('now') WHERE id = ?")
-      .run("New Name", "New Location", id);
+  test("updates laptop location", () => {
+    const id = insertEquipment(db, { name: "Clapper", location: "AV Storage Room" });
+    db.prepare("UPDATE equipment SET location = ?, updated_at = datetime('now') WHERE id = ?")
+      .run("Auditorium Backstage", id);
     const row = getEquipmentRow(db, id);
-    expect(row!.name).toBe("New Name");
-    expect(row!.location).toBe("New Location");
+    expect(row!.location).toBe("Auditorium Backstage");
   });
 
-  test("updates status to Retired", () => {
-    const id = insertEquipment(db);
-    db.prepare("UPDATE equipment SET status = 'Retired', updated_at = datetime('now') WHERE id = ?").run(id);
+  test("updates laptop status to Under Maintenance", () => {
+    const id = insertEquipment(db, { name: "Strawberry" });
+    db.prepare("UPDATE equipment SET status = 'Under Maintenance', updated_at = datetime('now') WHERE id = ?").run(id);
     const row = getEquipmentRow(db, id);
-    expect(row!.status).toBe("Retired");
+    expect(row!.status).toBe("Under Maintenance");
   });
 
-  // ── DELETE ─────────────────────────────────────────────────────────────────
+  test("updates SD card condition to Fair after wear", () => {
+    const id = insertEquipment(db, { name: "SD-P-10", tags: ["SD Card (Photo)"], condition: "Good" });
+    db.prepare("UPDATE equipment SET condition = 'Fair', updated_at = datetime('now') WHERE id = ?").run(id);
+    const row = getEquipmentRow(db, id);
+    expect(row!.condition).toBe("Fair");
+  });
 
-  test("deletes equipment with no active checkout", () => {
-    const id = insertEquipment(db);
+  // ── DELETE ─────────────────────────────────────────────────────────────────────
+
+  test("deletes SD card with no active checkout", () => {
+    const id = insertEquipment(db, { name: "SD-V-10", tags: ["SD Card (Video)"] });
     db.prepare("DELETE FROM equipment WHERE id = ?").run(id);
     const row = getEquipmentRow(db, id);
     expect(row).toBeUndefined();
   });
 
-  test("blocks delete when active checkout exists", () => {
-    const id = insertEquipment(db, { status: "Checked Out" });
+  test("blocks delete when laptop has an active checkout", () => {
+    const id = insertEquipment(db, { name: "Bulbasaur", status: "Checked Out" });
     insertCheckout(db, id, null); // active checkout
 
     const active = db
       .prepare("SELECT id FROM checkouts WHERE equipment_id = ? AND returned_at IS NULL")
       .get(id);
     expect(active).toBeDefined();
-    // Guard in application code should prevent the DELETE; we test the guard logic here
     expect(active).not.toBeNull();
   });
 
-  test("allows delete after all checkouts are returned", () => {
-    const id = insertEquipment(db);
-    insertCheckout(db, id, "2026-03-01 12:00:00"); // returned checkout
+  test("allows delete of SD card after all checkouts are returned", () => {
+    const id = insertEquipment(db, { name: "SD-P-15", tags: ["SD Card (Photo)"] });
+    insertCheckout(db, id, "2026-03-10 18:00:00"); // returned
 
     const active = db
       .prepare("SELECT id FROM checkouts WHERE equipment_id = ? AND returned_at IS NULL")
       .get(id);
     expect(active).toBeUndefined();
 
-    // Must delete child rows first due to FK constraint
     db.prepare("DELETE FROM checkouts WHERE equipment_id = ?").run(id);
     db.prepare("DELETE FROM equipment WHERE id = ?").run(id);
     expect(getEquipmentRow(db, id)).toBeUndefined();
+  });
+
+  test("retires a damaged SD card", () => {
+    const id = insertEquipment(db, { name: "SD-V-8", tags: ["SD Card (Video)"], condition: "Poor" });
+    db.prepare("UPDATE equipment SET status = 'Retired', updated_at = datetime('now') WHERE id = ?").run(id);
+    const row = getEquipmentRow(db, id);
+    expect(row!.status).toBe("Retired");
   });
 });

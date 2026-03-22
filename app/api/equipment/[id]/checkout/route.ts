@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { createCheckout, getEquipmentById } from "@/lib/db";
+import { createCheckout, getEquipmentById, getUserByEmail } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -34,9 +34,10 @@ export async function POST(
   }
 
   try {
+    const dbUser = session.user.email ? getUserByEmail(session.user.email) : null;
     const checkout = createCheckout({
       equipment_id: Number(id),
-      checked_out_by: session.user.id ? Number(session.user.id) : null,
+      checked_out_by: dbUser?.id ?? null,
       checked_out_by_name: parsed.data.checked_out_by_name,
       expected_return_at: parsed.data.expected_return_at,
       notes: parsed.data.notes,

@@ -17,10 +17,11 @@ type CheckoutFormValues = z.infer<typeof CheckoutSchema>;
 
 interface CheckoutFormProps {
   equipmentId: number;
+  defaultName?: string;
   onSuccess: () => void;
 }
 
-export function CheckoutForm({ equipmentId, onSuccess }: CheckoutFormProps) {
+export function CheckoutForm({ equipmentId, defaultName, onSuccess }: CheckoutFormProps) {
   const {
     register,
     handleSubmit,
@@ -28,6 +29,7 @@ export function CheckoutForm({ equipmentId, onSuccess }: CheckoutFormProps) {
     reset,
   } = useForm<CheckoutFormValues>({
     resolver: zodResolver(CheckoutSchema),
+    defaultValues: { checked_out_by_name: defaultName ?? "" },
   });
 
   async function onSubmit(data: CheckoutFormValues) {

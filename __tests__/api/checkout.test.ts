@@ -1,5 +1,6 @@
 /**
  * Unit tests for checkout/return flow using an in-memory SQLite database.
+ * Domain: AV CCA — laptops and SD cards checked out for events and shoots.
  */
 
 import Database from "better-sqlite3";
@@ -13,19 +14,24 @@ function makeMemoryDb() {
   return db;
 }
 
-function seedEquipment(db: Database.Database, status = "Available") {
-  return db
+function seedEquipment(db: Database.Database, name = "Kamera", tag = "Laptop", status = "Available") {
+  db.prepare("INSERT OR IGNORE INTO tags (name) VALUES (?)").run(tag);
+  const id = db
     .prepare(
-      `INSERT INTO equipment (name, category, condition, quantity, location, status)
-       VALUES ('Laptop', 'IT', 'Good', 1, 'Shelf A', ?)`
+      `INSERT INTO equipment (name, condition, quantity, location, status)
+       VALUES (?, 'Good', 1, 'AV Storage Room', ?)`
     )
-    .run(status).lastInsertRowid as number;
+    .run(name, status).lastInsertRowid as number;
+  db.prepare(
+    "INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) SELECT ?, id FROM tags WHERE name = ?"
+  ).run(id, tag);
+  return id;
 }
 
 function checkout(
   db: Database.Database,
   equipment_id: number,
-  name = "Alice",
+  memberName = "Alice",
   expected: string | null = null
 ) {
   const result = db
@@ -33,7 +39,7 @@ function checkout(
       `INSERT INTO checkouts (equipment_id, checked_out_by_name, expected_return_at)
        VALUES (?, ?, ?)`
     )
-    .run(equipment_id, name, expected);
+    .run(equipment_id, memberName, expected);
   db.prepare(
     "UPDATE equipment SET status = 'Checked Out', updated_at = datetime('now') WHERE id = ?"
   ).run(equipment_id);
@@ -64,9 +70,9 @@ function getEquipmentStatus(db: Database.Database, id: number): string {
   return row?.status ?? "";
 }
 
-// ── Tests ──────────────────────────────────────────────────────────────────────
+// ── Tests ───────────────────────────────────────────────────────────────────────────
 
-describe("Checkout / Return flow (in-memory SQLite)", () => {
+describe("Checkout / Return flow (in-memory SQLite) — AV CCA", () => {
   let db: Database.Database;
 
   beforeEach(() => {
@@ -77,15 +83,21 @@ describe("Checkout / Return flow (in-memory SQLite)", () => {
     db.close();
   });
 
-  test("checkout sets equipment status to Checked Out", () => {
-    const id = seedEquipment(db);
-    checkout(db, id, "Bob");
+  test("checking out a laptop sets its status to Checked Out", () => {
+    const id = seedEquipment(db, "DJ");
+    checkout(db, id, "AV Member");
     expect(getEquipmentStatus(db, id)).toBe("Checked Out");
   });
 
-  test("return sets returned_at timestamp and status to Available", () => {
-    const id = seedEquipment(db);
-    const checkoutId = checkout(db, id, "Carol");
+  test("checking out an SD card sets its status to Checked Out", () => {
+    const id = seedEquipment(db, "SD-V-3", "SD Card (Video)");
+    checkout(db, id, "AV Member");
+    expect(getEquipmentStatus(db, id)).toBe("Checked Out");
+  });
+
+  test("returning a laptop sets returned_at and status back to Available", () => {
+    const id = seedEquipment(db, "Kamera");
+    const checkoutId = checkout(db, id, "AV Member");
     returnItem(db, id);
 
     expect(getEquipmentStatus(db, id)).toBe("Available");
@@ -96,24 +108,22 @@ describe("Checkout / Return flow (in-memory SQLite)", () => {
     expect(row.returned_at).not.toBeNull();
   });
 
-  test("double-checkout is rejected (active checkout already exists)", () => {
-    const id = seedEquipment(db);
-    checkout(db, id, "Dan");
+  test("double-checkout of a laptop is rejected while one is active", () => {
+    const id = seedEquipment(db, "Bulbasaur");
+    checkout(db, id, "AV Member");
 
-    // Attempting a second checkout while one is active should be caught by the guard
     const existingActive = db
       .prepare("SELECT id FROM checkouts WHERE equipment_id = ? AND returned_at IS NULL")
       .get(id);
     expect(existingActive).toBeDefined();
   });
 
-  test("checkout is allowed after a previous checkout is returned", () => {
-    const id = seedEquipment(db);
-    checkout(db, id, "Eve");
+  test("SD card can be checked out again after it is returned", () => {
+    const id = seedEquipment(db, "SD-P-5", "SD Card (Photo)");
+    checkout(db, id, "First Member");
     returnItem(db, id);
 
-    // Now check out again
-    checkout(db, id, "Frank");
+    checkout(db, id, "Second Member");
     expect(getEquipmentStatus(db, id)).toBe("Checked Out");
 
     const checkouts = db
@@ -122,16 +132,16 @@ describe("Checkout / Return flow (in-memory SQLite)", () => {
     expect(checkouts.length).toBe(2);
   });
 
-  test("return throws when no active checkout exists", () => {
-    const id = seedEquipment(db);
+  test("return throws when laptop has no active checkout", () => {
+    const id = seedEquipment(db, "Middle Earth");
     expect(() => returnItem(db, id)).toThrow("No active checkout found.");
   });
 
-  test("checkout history shows both active and returned entries", () => {
-    const id = seedEquipment(db);
-    checkout(db, id, "Grace");
+  test("checkout history shows both active and returned entries for an SD card", () => {
+    const id = seedEquipment(db, "SD-V-1", "SD Card (Video)");
+    checkout(db, id, "First Member");
     returnItem(db, id);
-    checkout(db, id, "Hank");
+    checkout(db, id, "Second Member");
 
     const all = db
       .prepare("SELECT * FROM checkouts WHERE equipment_id = ? ORDER BY checked_out_at")

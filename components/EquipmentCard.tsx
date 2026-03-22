@@ -1,5 +1,6 @@
 "use client";
 
+import { Tag } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -35,7 +36,7 @@ const statusColour: Record<Equipment["status"], string> = {
 export function EquipmentCard({ equipment, onClick }: EquipmentCardProps) {
   return (
     <Card
-      className="cursor-pointer hover:shadow-md transition-shadow duration-200 flex flex-col"
+      className="cursor-pointer hover:shadow-lg hover:-translate-y-0.5 hover:ring-1 hover:ring-primary/20 transition-all duration-200 flex flex-col"
       onClick={onClick}
       data-testid="equipment-card"
     >
@@ -50,7 +51,22 @@ export function EquipmentCard({ equipment, onClick }: EquipmentCardProps) {
             {equipment.status}
           </Badge>
         </div>
-        <p className="text-xs text-muted-foreground mt-1">{equipment.category}</p>
+        <p className="text-xs text-muted-foreground mt-1">
+          <span className="flex flex-wrap gap-1">
+            {equipment.tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
+              >
+                <Tag className="h-3 w-3 shrink-0" />
+                {tag}
+              </span>
+            ))}
+            {equipment.tags.length === 0 && (
+              <span className="italic text-muted-foreground">No tags</span>
+            )}
+          </span>
+        </p>
       </CardHeader>
 
       <CardContent className="pb-2 flex-1">
@@ -77,7 +93,7 @@ export function EquipmentCard({ equipment, onClick }: EquipmentCardProps) {
       </CardContent>
 
       <CardFooter className="pt-2">
-        <p className="text-xs text-muted-foreground">Click to view / edit</p>
+        <p className="text-xs text-muted-foreground/70 italic">Click to view details</p>
       </CardFooter>
     </Card>
   );
