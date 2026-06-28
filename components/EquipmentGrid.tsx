@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -65,10 +65,10 @@ export function EquipmentGrid({ initialData, role, onAddNew, userName }: Equipme
           placeholder="Search by name, location or tag…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="max-w-xs"
+          className="w-full sm:max-w-xs"
         />
         <Select value={tagFilter} onValueChange={(v) => setTagFilter(v ?? ALL)}>
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-full sm:w-44">
             <SelectValue placeholder="Tag" />
           </SelectTrigger>
           <SelectContent>
@@ -81,7 +81,7 @@ export function EquipmentGrid({ initialData, role, onAddNew, userName }: Equipme
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v ?? ALL)}>
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-full sm:w-44">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
@@ -94,7 +94,7 @@ export function EquipmentGrid({ initialData, role, onAddNew, userName }: Equipme
           </SelectContent>
         </Select>
         {role === "admin" && onAddNew && (
-          <Button onClick={onAddNew} className="ml-auto">
+          <Button onClick={onAddNew} className="w-full sm:w-auto sm:ml-auto">
             + Add Equipment
           </Button>
         )}

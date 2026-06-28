@@ -18,7 +18,7 @@ const CreateEquipmentSchema = z.object({
 });
 
 export async function GET() {
-  const equipment = getAllEquipment();
+  const equipment = await getAllEquipment();
   return NextResponse.json(equipment);
 }
 
@@ -35,6 +35,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const item = createEquipment(parsed.data);
+  const item = await createEquipment(parsed.data);
   return NextResponse.json(item, { status: 201 });
 }

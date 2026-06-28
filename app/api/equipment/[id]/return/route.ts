@@ -8,13 +8,16 @@ export async function POST(
 ) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.user.role === "viewer") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const { id } = await params;
-  const equipment = getEquipmentById(Number(id));
+  const equipment = await getEquipmentById(Number(id));
   if (!equipment) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   try {
-    const checkout = returnCheckout(Number(id));
+    const checkout = await returnCheckout(Number(id));
     return NextResponse.json(checkout);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Return failed";

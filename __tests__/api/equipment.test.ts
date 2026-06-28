@@ -5,17 +5,13 @@
  */
 
 import Database from "better-sqlite3";
-import { initDb } from "@/lib/db";
+import { makeTestDb } from "@/lib/test-db";
 import type { Condition, EquipmentStatus } from "@/lib/types";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────────────
 
 function makeMemoryDb() {
-  const db = new Database(":memory:");
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
-  initDb(db);
-  return db;
+  return makeTestDb();
 }
 
 // Thin wrappers that accept an explicit db instance (mirrors lib/db.ts internals)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { Tag, Plus, Trash2, AlertCircle, ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -172,9 +172,9 @@ export function TagsManager({ initialTags, initialEquipment, role }: TagsManager
   }
 
   return (
-    <div className="px-6 py-8 max-w-3xl mx-auto">
+    <div className="px-4 py-4 md:px-6 md:py-8 max-w-3xl mx-auto">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold">Tags</h2>
+        <h2 className="text-xl md:text-2xl font-bold">Tags</h2>
         <p className="text-muted-foreground text-sm">
           {tags.length} tag{tags.length !== 1 ? "s" : ""} — used to categorise equipment
         </p>
@@ -215,7 +215,7 @@ export function TagsManager({ initialTags, initialEquipment, role }: TagsManager
             const items = getItemsForTag(tag.name);
             const isOpen = expanded.has(tag.id);
             return (
-              <Card key={tag.id}>
+              <Card key={tag.id} className="overflow-visible">
                 {/* ── Tag header row ── */}
                 <div
                   className="flex items-center gap-3 px-4 py-3 cursor-pointer select-none"
@@ -246,35 +246,46 @@ export function TagsManager({ initialTags, initialEquipment, role }: TagsManager
 
                 {/* ── Expanded panel ── */}
                 {isOpen && (
-                  <CardContent className="pt-0 pb-4 px-4 border-t">
-                    {/* Equipment list */}
+                  <CardContent className="pt-4 pb-4 px-4 border-t overflow-visible">
+                    {/* Equipment table */}
                     {items.length === 0 ? (
                       <p className="text-xs text-muted-foreground py-3">No equipment uses this tag yet.</p>
                     ) : (
-                      <ul className="divide-y mb-3">
+                      <div className={`mb-3 grid ${isAdmin ? "grid-cols-[1fr_auto_auto_auto]" : "grid-cols-[1fr_auto_auto]"}`}>
+                        {/* Header cells */}
+                        <span className="text-xs font-medium text-muted-foreground pb-1 border-b pr-4">Name</span>
+                        <span className="text-xs font-medium text-muted-foreground pb-1 border-b text-right px-4">Location</span>
+                        <span className="text-xs font-medium text-muted-foreground pb-1 border-b text-right pl-4">Status</span>
+                        {isAdmin && <span className="border-b pl-4" />}
+
+                        {/* Data cells — all direct children of the same grid */}
                         {items.map((item) => (
-                          <li key={item.id} className="flex items-center gap-2 py-2">
-                            <span className="text-sm font-medium flex-1">{item.name}</span>
-                            <span className="text-xs text-muted-foreground">{item.location}</span>
-                            <Badge
-                              variant={item.status === "Available" ? "default" : "secondary"}
-                              className="text-xs"
-                            >
-                              {item.status}
-                            </Badge>
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                className="text-muted-foreground hover:text-destructive"
-                                onClick={() => handleRemoveItem(tag.id, tag.name, item.id)}
-                                aria-label={`Remove ${item.name} from tag ${tag.name}`}
+                          <React.Fragment key={item.id}>
+                            <span className="text-sm font-medium truncate flex items-center py-2 border-b pr-4">{item.name}</span>
+                            <span className="text-xs text-muted-foreground text-right whitespace-nowrap flex items-center justify-end py-2 border-b px-4">{item.location}</span>
+                            <span className="flex items-center justify-end py-2 border-b pl-4">
+                              <Badge
+                                variant={item.status === "Available" ? "default" : "secondary"}
+                                className="text-xs"
                               >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
+                                {item.status}
+                              </Badge>
+                            </span>
+                            {isAdmin && (
+                              <span className="flex items-center justify-end py-2 border-b pl-4">
+                                <button
+                                  type="button"
+                                  className="text-muted-foreground hover:text-destructive"
+                                  onClick={() => handleRemoveItem(tag.id, tag.name, item.id)}
+                                  aria-label={`Remove ${item.name} from tag ${tag.name}`}
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
                             )}
-                          </li>
+                          </React.Fragment>
                         ))}
-                      </ul>
+                      </div>
                     )}
 
                     {/* Add equipment search */}

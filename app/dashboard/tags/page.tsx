@@ -5,8 +5,8 @@ import { TagsManager } from "@/components/TagsManager";
 export default async function TagsPage() {
   const session = await auth();
   const [tags, equipment] = await Promise.all([
-    Promise.resolve(getAllTags()),
-    Promise.resolve(getAllEquipment()),
+    getAllTags(),
+    getAllEquipment(),
   ]);
 
   return (

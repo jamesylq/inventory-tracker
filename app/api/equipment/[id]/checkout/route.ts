@@ -6,7 +6,8 @@ import { z } from "zod";
 const CheckoutSchema = z.object({
   checked_out_by_name: z.string().min(1),
   expected_return_at: z.string().optional(),
-  notes: z.string().optional(),
+  notes: z.string().min(1),
+  checkout_location: z.string().optional(),
 });
 
 export async function POST(
@@ -15,9 +16,12 @@ export async function POST(
 ) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.user.role === "viewer") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const { id } = await params;
-  const equipment = getEquipmentById(Number(id));
+  const equipment = await getEquipmentById(Number(id));
   if (!equipment) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   if (equipment.status !== "Available") {
@@ -34,13 +38,14 @@ export async function POST(
   }
 
   try {
-    const dbUser = session.user.email ? getUserByEmail(session.user.email) : null;
-    const checkout = createCheckout({
+    const dbUser = session.user.email ? await getUserByEmail(session.user.email) : null;
+    const checkout = await createCheckout({
       equipment_id: Number(id),
       checked_out_by: dbUser?.id ?? null,
       checked_out_by_name: parsed.data.checked_out_by_name,
       expected_return_at: parsed.data.expected_return_at,
       notes: parsed.data.notes,
+      checkout_location: parsed.data.checkout_location,
     });
     return NextResponse.json(checkout, { status: 201 });
   } catch (err: unknown) {

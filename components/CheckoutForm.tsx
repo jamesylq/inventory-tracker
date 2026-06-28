@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 const CheckoutSchema = z.object({
   checked_out_by_name: z.string().min(1, "Name is required"),
   expected_return_at: z.string().optional(),
-  notes: z.string().optional(),
+  notes: z.string().min(1, "Purpose is required"),
+  checkout_location: z.string().optional(),
 });
 
 type CheckoutFormValues = z.infer<typeof CheckoutSchema>;
@@ -62,13 +63,21 @@ export function CheckoutForm({ equipmentId, defaultName, onSuccess }: CheckoutFo
       </div>
 
       <div className="space-y-1">
-        <Label htmlFor="expected_return_at">Expected return date</Label>
+        <Label htmlFor="notes">Purpose *</Label>
+        <Input id="notes" placeholder="Why is this being checked out?" {...register("notes")} />
+        {errors.notes && (
+          <p className="text-xs text-destructive">{errors.notes.message}</p>
+        )}
+      </div>
+
+      <div className="space-y-1">
+        <Label htmlFor="expected_return_at">Expected return date <span className="text-muted-foreground font-normal">(optional)</span></Label>
         <Input id="expected_return_at" type="date" {...register("expected_return_at")} />
       </div>
 
       <div className="space-y-1">
-        <Label htmlFor="notes">Notes</Label>
-        <Input id="notes" placeholder="Optional notes" {...register("notes")} />
+        <Label htmlFor="checkout_location">Location <span className="text-muted-foreground font-normal">(optional)</span></Label>
+        <Input id="checkout_location" placeholder="Where will this be used?" {...register("checkout_location")} />
       </div>
 
       <Button type="submit" disabled={isSubmitting} className="w-full">

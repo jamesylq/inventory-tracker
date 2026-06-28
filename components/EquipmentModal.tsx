@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Pencil } from "lucide-react";
@@ -101,26 +101,29 @@ export function EquipmentModal({
   const [availableTags, setAvailableTags] = useState<string[]>([]);
 
   const isAdmin = role === "admin";
+  const canCheckout = role === "admin" || role === "verified";
+  const canEditAll = role === "admin";
+  const canEditDescription = role === "admin" || role === "verified";
 
   const {
     register,
     handleSubmit,
     reset,
     setValue,
-    watch,
+    control,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<EditFormValues, unknown, EditFormValues>({
     resolver: zodResolver(EditSchema) as import("react-hook-form").Resolver<EditFormValues>,
   });
 
-  const watched = watch();
+  const watched = useWatch({ control });
 
   useEffect(() => {
     if (!open || !equipmentId) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setShowCheckout(false);
     setEditingField(null);
-    setLoading(true);
     Promise.all([
       fetch(`/api/equipment/${equipmentId}`).then((r) => r.json()),
       fetch("/api/tags").then((r) => r.json()),
@@ -187,6 +190,7 @@ export function EquipmentModal({
         : type === "date"
         ? fmtDate(String(raw))
         : String(raw);
+    const canEdit = canEditAll || (canEditDescription && name === "description");
 
     return (
       <div className={cn("space-y-0.5", colSpan === "2" && "col-span-2")}>
@@ -201,17 +205,17 @@ export function EquipmentModal({
           />
         ) : (
           <div
-            role={isAdmin ? "button" : undefined}
-            tabIndex={isAdmin ? 0 : undefined}
-            onKeyDown={(e) => isAdmin && e.key === "Enter" && setEditingField(name)}
-            onClick={() => isAdmin && setEditingField(name)}
+            role={canEdit ? "button" : undefined}
+            tabIndex={canEdit ? 0 : undefined}
+            onKeyDown={(e) => canEdit && e.key === "Enter" && setEditingField(name)}
+            onClick={() => canEdit && setEditingField(name)}
             className={cn(
               "px-3 py-1.5 rounded-md text-sm min-h-9 flex items-center gap-2 border border-transparent",
-              isAdmin && "cursor-pointer hover:bg-accent hover:border-border group"
+              canEdit && "cursor-pointer hover:bg-accent hover:border-border group"
             )}
           >
             <span className={cn(!raw && "text-muted-foreground italic")}>{displayVal}</span>
-            {isAdmin && (
+            {canEdit && (
               <Pencil className="ml-auto h-3 w-3 opacity-0 group-hover:opacity-40 shrink-0" />
             )}
           </div>
@@ -432,28 +436,28 @@ export function EquipmentModal({
                     </p>
                   )}
                   <div className="flex items-center gap-2">
+                    {(isAdmin || role === "verified") && (
+                      <Button
+                        type="submit"
+                        form="equipment-edit-form"
+                        disabled={isSubmitting || !isDirty}
+                        data-testid="save-button"
+                      >
+                        {isSubmitting ? "Saving…" : "Save Changes"}
+                      </Button>
+                    )}
                     {isAdmin && (
-                      <>
-                        <Button
-                          type="submit"
-                          form="equipment-edit-form"
-                          disabled={isSubmitting || !isDirty}
-                          data-testid="save-button"
-                        >
-                          {isSubmitting ? "Saving…" : "Save Changes"}
-                        </Button>
-                        <Button type="button" variant="destructive" onClick={handleDelete}>
-                          Delete
-                        </Button>
-                      </>
+                      <Button type="button" variant="destructive" onClick={handleDelete}>
+                        Delete
+                      </Button>
                     )}
                     <div className="ml-auto">
-                      {equipment.status === "Checked Out" && (
+                      {equipment.status === "Checked Out" && canCheckout && (
                         <Button variant="outline" size="sm" onClick={handleReturn}>
                           Mark as Returned
                         </Button>
                       )}
-                      {equipment.status === "Available" && (
+                      {equipment.status === "Available" && canCheckout && (
                         <Button
                           className="bg-blue-100 text-blue-800 hover:bg-blue-200 border-0 dark:bg-blue-900/40 dark:text-blue-300 dark:hover:bg-blue-900/60"
                           onClick={() => setShowCheckout(true)}

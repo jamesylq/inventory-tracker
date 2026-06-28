@@ -10,7 +10,7 @@
 
 import { getUserByEmail, updateUserRole } from "../lib/db";
 
-function parseArgs(): { email: string; role: "admin" | "viewer" } {
+function parseArgs(): { email: string; role: "admin" | "verified" | "viewer" } {
   const args = process.argv.slice(2);
   const get = (flag: string) =>
     args.find((a) => a.startsWith(`--${flag}=`))?.split("=")[1];
@@ -22,8 +22,8 @@ function parseArgs(): { email: string; role: "admin" | "viewer" } {
     console.error("Error: --email is required");
     process.exit(1);
   }
-  if (role !== "admin" && role !== "viewer") {
-    console.error('Error: --role must be "admin" or "viewer"');
+  if (role !== "admin" && role !== "verified" && role !== "viewer") {
+    console.error('Error: --role must be "admin", "verified", or "viewer"');
     process.exit(1);
   }
 
@@ -32,13 +32,15 @@ function parseArgs(): { email: string; role: "admin" | "viewer" } {
 
 const { email, role } = parseArgs();
 
-const user = getUserByEmail(email);
-if (!user) {
-  console.error(
-    `Error: no user found with email "${email}". They must sign in at least once first.`
-  );
-  process.exit(1);
-}
+(async () => {
+  const user = await getUserByEmail(email);
+  if (!user) {
+    console.error(
+      `Error: no user found with email "${email}". They must sign in at least once first.`
+    );
+    process.exit(1);
+  }
 
-updateUserRole(user.id, role);
-console.log(`✓ ${email} is now "${role}" (was "${user.role}")`);
+  await updateUserRole(user.id, role);
+  console.log(`✓ ${email} is now "${role}" (was "${user.role}")`);
+})();

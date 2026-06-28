@@ -8,7 +8,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const equipment = getEquipmentByTagId(Number(id));
+  const equipment = await getEquipmentByTagId(Number(id));
   return NextResponse.json(equipment);
 }
 
@@ -29,7 +29,7 @@ export async function POST(
   if (!parsed.success)
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 
-  const result = addTagToEquipment(parsed.data.equipmentId, Number(id));
+  const result = await addTagToEquipment(parsed.data.equipmentId, Number(id));
   if (!result.success)
     return NextResponse.json({ error: result.error }, { status: 409 });
   return NextResponse.json({ success: true });

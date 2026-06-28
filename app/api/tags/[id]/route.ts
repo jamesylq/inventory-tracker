@@ -7,7 +7,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const tags = getAllTags();
+  const tags = await getAllTags();
   const tag = tags.find((t) => t.id === Number(id));
   if (!tag) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(tag);
@@ -24,7 +24,7 @@ export async function DELETE(
   }
 
   const { id } = await params;
-  const result = deleteTag(Number(id));
+  const result = await deleteTag(Number(id));
   if (!result.success) {
     return NextResponse.json({ error: result.error }, { status: 409 });
   }

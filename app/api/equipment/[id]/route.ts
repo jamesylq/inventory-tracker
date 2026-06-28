@@ -22,7 +22,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const item = getEquipmentById(Number(id));
+  const item = await getEquipmentById(Number(id));
   if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(item);
 }
@@ -33,18 +33,21 @@ export async function PUT(
 ) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (session.user.role !== "admin") {
+  const { role } = session.user;
+  if (role !== "admin" && role !== "verified") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { id } = await params;
   const body = await req.json();
-  const parsed = UpdateEquipmentSchema.safeParse(body);
+  // Verified users may only update the description field
+  const allowedBody = role === "verified" ? { description: body.description } : body;
+  const parsed = UpdateEquipmentSchema.safeParse(allowedBody);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const updated = updateEquipment(Number(id), parsed.data);
+  const updated = await updateEquipment(Number(id), parsed.data);
   if (!updated) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(updated);
 }
@@ -60,7 +63,7 @@ export async function DELETE(
   }
 
   const { id } = await params;
-  const result = deleteEquipment(Number(id));
+  const result = await deleteEquipment(Number(id));
   if (!result.success) {
     return NextResponse.json({ error: result.error }, { status: 409 });
   }

@@ -8,7 +8,7 @@ const CreateTagSchema = z.object({
 });
 
 export async function GET() {
-  const tags = getAllTags();
+  const tags = await getAllTags();
   return NextResponse.json(tags);
 }
 
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const tag = createTag(parsed.data.name);
+    const tag = await createTag(parsed.data.name);
     return NextResponse.json(tag, { status: 201 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to create tag";

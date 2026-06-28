@@ -7,13 +7,13 @@ export default async function DashboardPage() {
   const session = await auth();
   if (!session) redirect("/login");
 
-  const equipment = getAllEquipment();
+  const equipment = await getAllEquipment();
 
   return (
     <DashboardClient
       initialData={equipment}
       role={session.user.role}
-      userName={session.user.name ?? ""}
+      userName={session.user.username ?? session.user.name ?? ""}
     />
   );
 }

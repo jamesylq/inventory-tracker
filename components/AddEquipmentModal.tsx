@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
@@ -57,14 +57,14 @@ export function AddEquipmentModal({ open, onClose, onCreated }: AddEquipmentModa
     handleSubmit,
     reset,
     setValue,
-    watch,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<AddFormValues, unknown, AddFormValues>({
     resolver: zodResolver(AddSchema) as import("react-hook-form").Resolver<AddFormValues>,
     defaultValues: { condition: "Good", quantity: 1, status: "Available", tags: [] },
   });
 
-  const watchedTags = watch("tags") ?? [];
+  const watchedTags = useWatch({ control, name: "tags" }) ?? [];
 
   async function onSubmit(data: AddFormValues) {
     const res = await fetch("/api/equipment", {

@@ -3,6 +3,17 @@ import type { Config } from "jest";
 const config: Config = {
   projects: [
     {
+      displayName: "smoke",
+      testEnvironment: "node",
+      testMatch: ["**/__tests__/smoke/**/*.smoke.ts"],
+      transform: {
+        "^.+\.tsx?$": ["ts-jest", { tsconfig: { module: "commonjs" } }],
+      },
+      moduleNameMapper: {
+        "^@/(.*)$": "<rootDir>/$1",
+      },
+    },
+    {
       displayName: "unit",
       testEnvironment: "node",
       testMatch: ["**/__tests__/api/**/*.test.ts"],

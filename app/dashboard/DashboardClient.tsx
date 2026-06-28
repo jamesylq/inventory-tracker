@@ -27,10 +27,10 @@ export function DashboardClient({ initialData, role, userName }: DashboardClient
   }
 
   return (
-    <div className="px-6 py-8 max-w-screen-xl mx-auto">
+    <div className="px-4 py-4 md:px-6 md:py-8 max-w-screen-xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-2xl font-bold">Equipment</h2>
+          <h2 className="text-xl md:text-2xl font-bold">Equipment</h2>
           <p className="text-muted-foreground text-sm">{items.length} items total</p>
         </div>
       </div>

@@ -73,7 +73,11 @@ export function EquipmentCard({ equipment, onClick }: EquipmentCardProps) {
         <dl className="space-y-1 text-sm">
           <div className="flex gap-1">
             <dt className="text-muted-foreground shrink-0">Location:</dt>
-            <dd className="font-medium truncate">{equipment.location}</dd>
+            <dd className="font-medium truncate">
+              {equipment.status === "Checked Out"
+                ? (equipment.checkout_location || `With ${equipment.checked_out_by_name}`)
+                : equipment.location}
+            </dd>
           </div>
           <div className="flex gap-1">
             <dt className="text-muted-foreground shrink-0">Condition:</dt>
@@ -83,7 +87,7 @@ export function EquipmentCard({ equipment, onClick }: EquipmentCardProps) {
             <dt className="text-muted-foreground shrink-0">Qty:</dt>
             <dd>{equipment.quantity}</dd>
           </div>
-          {equipment.checked_out_by_name && (
+          {equipment.status === "Checked Out" && equipment.checked_out_by_name && (
             <div className="flex gap-1">
               <dt className="text-muted-foreground shrink-0">With:</dt>
               <dd className="truncate">{equipment.checked_out_by_name}</dd>

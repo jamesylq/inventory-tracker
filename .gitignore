@@ -36,6 +36,14 @@ yarn-error.log*
 # vercel
 .vercel
 
+# cloudflare
+.open-next/
+.dev.vars
+.wrangler/
+
+# local dev database
+/data/dev.sqlite3
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

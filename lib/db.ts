@@ -1,6 +1,5 @@
-import Database from "better-sqlite3";
-import path from "path";
-import fs from "fs";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import type { D1Database } from "@cloudflare/workers-types";
 import type {
   Equipment,
   EquipmentDetail,
@@ -13,120 +12,58 @@ import type {
 } from "./types";
 
 // ---------------------------------------------------------------------------
-// Singleton connection
+// D1 connection — falls back to a local SQLite adapter when running `next dev`
 // ---------------------------------------------------------------------------
 
-let _db: Database.Database | null = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type D1Like = any;
 
-function getDb(): Database.Database {
-  if (_db) return _db;
-
-  const dbDir = path.join(process.cwd(), "data");
-  if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
-
-  const dbPath = path.join(dbDir, "inventory.db");
-  _db = new Database(dbPath);
-  _db.pragma("journal_mode = WAL");
-  _db.pragma("foreign_keys = ON");
-  initDb(_db);
-  return _db;
-}
-
-// ---------------------------------------------------------------------------
-// Schema initialisation
-// ---------------------------------------------------------------------------
-
-export function initDb(db: Database.Database): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      name       TEXT NOT NULL,
-      email      TEXT NOT NULL UNIQUE,
-      google_id  TEXT,
-      image      TEXT,
-      role       TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('admin','viewer')),
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS tags (
-      id   INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE
-    );
-
-    CREATE TABLE IF NOT EXISTS equipment (
-      id            INTEGER PRIMARY KEY AUTOINCREMENT,
-      name          TEXT    NOT NULL,
-      description   TEXT,
-      serial_number TEXT,
-      purchase_date TEXT,
-      condition     TEXT    NOT NULL DEFAULT 'Good' CHECK(condition IN ('New','Good','Fair','Poor')),
-      quantity      INTEGER NOT NULL DEFAULT 1,
-      location      TEXT    NOT NULL,
-      status        TEXT    NOT NULL DEFAULT 'Available'
-                    CHECK(status IN ('Available','Checked Out','Under Maintenance','Retired')),
-      created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
-      updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS equipment_tags (
-      equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
-      tag_id       INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-      PRIMARY KEY (equipment_id, tag_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS checkouts (
-      id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-      equipment_id        INTEGER NOT NULL REFERENCES equipment(id),
-      checked_out_by      INTEGER REFERENCES users(id),
-      checked_out_by_name TEXT    NOT NULL,
-      checked_out_at      TEXT    NOT NULL DEFAULT (datetime('now')),
-      expected_return_at  TEXT,
-      returned_at         TEXT,
-      notes               TEXT
-    );
-  `);
-
-  // Migrations — safe to run on every startup
-  try { db.exec("ALTER TABLE users ADD COLUMN provider TEXT"); } catch { /* exists */ }
-  try { db.exec("ALTER TABLE equipment RENAME COLUMN category TO tag"); } catch { /* already renamed */ }
-  try { db.exec("INSERT OR IGNORE INTO tags (name) SELECT DISTINCT tag FROM equipment WHERE tag IS NOT NULL"); } catch { /* ignore */ }
-  // Populate junction table from legacy single-tag column
+async function getDB(): Promise<D1Like> {
   try {
-    db.exec(`
-      INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id)
-      SELECT e.id, t.id
-      FROM equipment e
-      JOIN tags t ON t.name = e.tag
-      WHERE e.tag IS NOT NULL
-    `);
-  } catch { /* tag column may not exist on fresh DBs */ }
+    const ctx = await getCloudflareContext({ async: true });
+    return (ctx.env as { DB: D1Database }).DB;
+  } catch {
+    // Not running in a Cloudflare Workers context (e.g. `next dev`).
+    // Lazy-import the local SQLite adapter so it's never bundled for production.
+    const { localD1 } = await import("./local-db");
+    return localD1;
+  }
 }
 
 // ---------------------------------------------------------------------------
 // User helpers
 // ---------------------------------------------------------------------------
 
-export function getUserByEmail(email: string): User | undefined {
-  return getDb()
-    .prepare("SELECT * FROM users WHERE email = ?")
-    .get(email) as User | undefined;
+export async function getUserByEmail(email: string): Promise<User | undefined> {
+  const db = await getDB();
+  return (await db.prepare("SELECT * FROM users WHERE email = ?").bind(email).first()) as
+    | User
+    | undefined;
 }
 
-export function getUserById(id: number): User | undefined {
-  return getDb()
-    .prepare("SELECT * FROM users WHERE id = ?")
-    .get(id) as User | undefined;
+export async function getUserById(id: number): Promise<User | undefined> {
+  const db = await getDB();
+  return (await db.prepare("SELECT * FROM users WHERE id = ?").bind(id).first()) as
+    | User
+    | undefined;
 }
 
-export function getAllUsers(): User[] {
-  return getDb()
-    .prepare("SELECT id, name, email, google_id, image, role, created_at FROM users ORDER BY created_at")
-    .all() as User[];
+export async function getAllUsers(): Promise<User[]> {
+  const db = await getDB();
+  const result = await db
+    .prepare(
+      "SELECT id, name, email, username, google_id, image, role, provider, created_at FROM users ORDER BY created_at"
+    )
+    .all();
+  return result.results as unknown as User[];
 }
 
-export function countUsers(): number {
-  const row = getDb().prepare("SELECT COUNT(*) as c FROM users").get() as { c: number };
-  return row.c;
+export async function countUsers(): Promise<number> {
+  const db = await getDB();
+  const row = (await db.prepare("SELECT COUNT(*) as c FROM users").first()) as {
+    c: number;
+  } | null;
+  return row?.c ?? 0;
 }
 
 function getAdminEmails(): Set<string> {
@@ -136,42 +73,51 @@ function getAdminEmails(): Set<string> {
   );
 }
 
-export function upsertUser(params: {
+export async function upsertUser(params: {
   name: string;
   email: string;
   google_id: string;
   image: string | null;
   provider: string;
-}): User {
-  const db = getDb();
-  const existing = getUserByEmail(params.email);
+}): Promise<User> {
+  const db = await getDB();
+  const existing = await getUserByEmail(params.email);
   const adminEmails = getAdminEmails();
   const isAdminEmail = adminEmails.has(params.email.toLowerCase());
 
   if (existing) {
-    // Promote to admin if the email is in ADMIN_EMAILS and they're currently a viewer
-    if (isAdminEmail && existing.role === "viewer") {
-      db.prepare("UPDATE users SET role = 'admin' WHERE email = ?")
-        .run(params.email);
+    if (isAdminEmail && existing.role !== "admin") {
+      await db.prepare("UPDATE users SET role = 'admin' WHERE email = ?")
+        .bind(params.email)
+        .run();
     }
-    db.prepare(
+    await db.prepare(
       "UPDATE users SET name = ?, google_id = ?, image = ?, provider = ? WHERE email = ?"
-    ).run(params.name, params.google_id, params.image, params.provider, params.email);
-    return getUserByEmail(params.email)!;
+    ).bind(params.name, params.google_id, params.image, params.provider, params.email).run();
+    return (await getUserByEmail(params.email))!;
   }
 
-  // New user: admin if in ADMIN_EMAILS, or if they're the very first user ever
-  const role: Role = isAdminEmail || countUsers() === 0 ? "admin" : "viewer";
-  db.prepare(
+  const count = await countUsers();
+  const role: Role = isAdminEmail || count === 0 ? "admin" : "viewer";
+  await db.prepare(
     "INSERT INTO users (name, email, google_id, image, role, provider) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run(params.name, params.email, params.google_id, params.image, role, params.provider);
-  return getUserByEmail(params.email)!;
+  ).bind(params.name, params.email, params.google_id, params.image, role, params.provider).run();
+  return (await getUserByEmail(params.email))!;
 }
 
-export function updateUserRole(id: number, role: Role): void {
-  getDb()
-    .prepare("UPDATE users SET role = ? WHERE id = ?")
-    .run(role, id);
+export async function updateUserRole(id: number, role: Role): Promise<void> {
+  const db = await getDB();
+  await db.prepare("UPDATE users SET role = ? WHERE id = ?").bind(role, id).run();
+}
+
+export async function deleteUser(id: number): Promise<void> {
+  const db = await getDB();
+  await db.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
+}
+
+export async function updateUsername(id: number, username: string): Promise<void> {
+  const db = await getDB();
+  await db.prepare("UPDATE users SET username = ? WHERE id = ?").bind(username, id).run();
 }
 
 // ---------------------------------------------------------------------------
@@ -180,12 +126,12 @@ export function updateUserRole(id: number, role: Role): void {
 
 type EquipmentRow = Omit<Equipment, "tags"> & { tags_concat: string | null };
 
-function parseTagsRow<T extends EquipmentRow>(row: T): Equipment & Omit<T, keyof EquipmentRow> {
-  const { tags_concat, ...rest } = row as EquipmentRow & Record<string, unknown>;
+function parseTagsRow(row: EquipmentRow): Equipment {
+  const { tags_concat, ...rest } = row;
   return {
     ...(rest as Omit<Equipment, "tags">),
-    tags: tags_concat ? (tags_concat as string).split("|||").filter(Boolean) : [],
-  } as Equipment & Omit<T, keyof EquipmentRow>;
+    tags: tags_concat ? tags_concat.split("|||").filter(Boolean) : [],
+  };
 }
 
 const EQUIPMENT_TAG_SELECT = `
@@ -194,15 +140,17 @@ const EQUIPMENT_TAG_SELECT = `
   GROUP_CONCAT(t.name, '|||') AS tags_concat
 `;
 
-export function getAllEquipment(): Equipment[] {
-  const rows = getDb()
-    .prepare(`
-      SELECT
+export async function getAllEquipment(): Promise<Equipment[]> {
+  const db = await getDB();
+  const result = await db
+    .prepare(
+      `SELECT
         ${EQUIPMENT_TAG_SELECT},
         c.id    AS active_checkout_id,
         c.checked_out_by_name,
         c.checked_out_at,
-        c.expected_return_at
+        c.expected_return_at,
+        c.checkout_location
       FROM equipment e
       LEFT JOIN equipment_tags et ON et.equipment_id = e.id
       LEFT JOIN tags t ON t.id = et.tag_id
@@ -210,29 +158,31 @@ export function getAllEquipment(): Equipment[] {
       GROUP BY e.id
       ORDER BY e.updated_at DESC
     `)
-    .all() as EquipmentRow[];
-  return rows.map(parseTagsRow);
+    .all();
+  return (result.results as EquipmentRow[]).map(parseTagsRow);
 }
 
-export function getEquipmentById(id: number): EquipmentDetail | undefined {
-  const db = getDb();
-  const row = db
-    .prepare(`
-      SELECT ${EQUIPMENT_TAG_SELECT}
+export async function getEquipmentById(id: number): Promise<EquipmentDetail | undefined> {
+  const db = await getDB();
+  const row = (await db
+    .prepare(
+      `SELECT ${EQUIPMENT_TAG_SELECT}
       FROM equipment e
       LEFT JOIN equipment_tags et ON et.equipment_id = e.id
       LEFT JOIN tags t ON t.id = et.tag_id
       WHERE e.id = ?
-      GROUP BY e.id
-    `)
-    .get(id) as EquipmentRow | undefined;
+      GROUP BY e.id`
+    )
+    .bind(id)
+    .first()) as EquipmentRow | null;
 
   if (!row) return undefined;
 
-  const checkouts = db
+  const checkoutsResult = await db
     .prepare("SELECT * FROM checkouts WHERE equipment_id = ? ORDER BY checked_out_at DESC")
-    .all(id) as Checkout[];
-
+    .bind(id)
+    .all();
+  const checkouts = checkoutsResult.results as unknown as Checkout[];
   const active_checkout = checkouts.find((ch) => ch.returned_at === null) ?? null;
   const { tags_concat, ...rest } = row;
 
@@ -244,7 +194,7 @@ export function getEquipmentById(id: number): EquipmentDetail | undefined {
   };
 }
 
-export function createEquipment(params: {
+export async function createEquipment(params: {
   name: string;
   tags: string[];
   description?: string;
@@ -254,35 +204,41 @@ export function createEquipment(params: {
   quantity: number;
   location: string;
   status: EquipmentStatus;
-}): Equipment {
-  const db = getDb();
+}): Promise<Equipment> {
+  const db = await getDB();
   const { tags, ...rest } = params;
-  const result = db
-    .prepare(`
-      INSERT INTO equipment (name, description, serial_number, purchase_date, condition, quantity, location, status)
-      VALUES (@name, @description, @serial_number, @purchase_date, @condition, @quantity, @location, @status)
-    `)
-    .run({
-      name: rest.name,
-      description: rest.description ?? null,
-      serial_number: rest.serial_number ?? null,
-      purchase_date: rest.purchase_date ?? null,
-      condition: rest.condition,
-      quantity: rest.quantity,
-      location: rest.location,
-      status: rest.status,
-    });
+  const result = await db
+    .prepare(
+      `INSERT INTO equipment (name, description, serial_number, purchase_date, condition, quantity, location, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      rest.name,
+      rest.description ?? null,
+      rest.serial_number ?? null,
+      rest.purchase_date ?? null,
+      rest.condition,
+      rest.quantity,
+      rest.location,
+      rest.status
+    )
+    .run();
 
-  const id = result.lastInsertRowid as number;
-  const insertEqTag = db.prepare(
-    "INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) SELECT ?, id FROM tags WHERE name = ?"
-  );
-  for (const tagName of tags) insertEqTag.run(id, tagName);
+  const newId = result.meta.last_row_id;
+  if (tags.length > 0) {
+    await db.batch(
+      tags.map((tagName) =>
+        db.prepare(
+          "INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) SELECT ?, id FROM tags WHERE name = ?"
+        ).bind(newId, tagName)
+      )
+    );
+  }
 
-  return getEquipmentById(id) as unknown as Equipment;
+  return (await getEquipmentById(newId)) as unknown as Equipment;
 }
 
-export function updateEquipment(
+export async function updateEquipment(
   id: number,
   params: Partial<{
     name: string;
@@ -295,54 +251,63 @@ export function updateEquipment(
     location: string;
     status: EquipmentStatus;
   }>
-): EquipmentDetail | undefined {
-  const db = getDb();
+): Promise<EquipmentDetail | undefined> {
+  const db = await getDB();
   const { tags, ...scalarParams } = params;
 
   const entries = Object.entries(scalarParams).filter(([, v]) => v !== undefined);
   if (entries.length > 0) {
-    const fields = entries.map(([k]) => `${k} = @${k}`).join(", ");
-    db.prepare(
-      `UPDATE equipment SET ${fields}, updated_at = datetime('now') WHERE id = @id`
-    ).run({ ...Object.fromEntries(entries), id });
+    const fields = entries.map(([k]) => `${k} = ?`).join(", ");
+    const values = entries.map(([, v]) => v);
+    await db.prepare(
+      `UPDATE equipment SET ${fields}, updated_at = datetime('now') WHERE id = ?`
+    ).bind(...values, id).run();
   } else if (tags !== undefined) {
-    db.prepare("UPDATE equipment SET updated_at = datetime('now') WHERE id = ?").run(id);
+    await db.prepare("UPDATE equipment SET updated_at = datetime('now') WHERE id = ?").bind(id).run();
   }
 
   if (tags !== undefined) {
-    db.prepare("DELETE FROM equipment_tags WHERE equipment_id = ?").run(id);
-    const insertEqTag = db.prepare(
-      "INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) SELECT ?, id FROM tags WHERE name = ?"
-    );
-    for (const tagName of tags) insertEqTag.run(id, tagName);
+    await db.prepare("DELETE FROM equipment_tags WHERE equipment_id = ?").bind(id).run();
+    if (tags.length > 0) {
+      await db.batch(
+        tags.map((tagName) =>
+          db.prepare(
+            "INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) SELECT ?, id FROM tags WHERE name = ?"
+          ).bind(id, tagName)
+        )
+      );
+    }
   }
 
   return getEquipmentById(id);
 }
 
-export function deleteEquipment(id: number): { success: boolean; error?: string } {
-  const db = getDb();
-  const active = db
+export async function deleteEquipment(id: number): Promise<{ success: boolean; error?: string }> {
+  const db = await getDB();
+  const active = await db
     .prepare("SELECT id FROM checkouts WHERE equipment_id = ? AND returned_at IS NULL")
-    .get(id);
+    .bind(id)
+    .first();
 
   if (active) {
     return { success: false, error: "Cannot delete equipment with an active checkout." };
   }
 
-  db.prepare("DELETE FROM equipment WHERE id = ?").run(id);
+  await db.prepare("DELETE FROM equipment WHERE id = ?").bind(id).run();
   return { success: true };
 }
 
-export function getEquipmentByTagId(tagId: number): Equipment[] {
-  const rows = getDb()
-    .prepare(`
-      SELECT
+export async function getEquipmentByTagId(tagId: number): Promise<Equipment[]> {
+  const db = await getDB();
+  const result = await db
+    .prepare(
+      `SELECT
         ${EQUIPMENT_TAG_SELECT},
         c.id    AS active_checkout_id,
         c.checked_out_by_name,
         c.checked_out_at,
-        c.expected_return_at
+        c.expected_return_at,
+        c.checkout_location
       FROM equipment e
       INNER JOIN equipment_tags ef ON ef.equipment_id = e.id AND ef.tag_id = ?
       LEFT JOIN equipment_tags et ON et.equipment_id = e.id
@@ -351,31 +316,36 @@ export function getEquipmentByTagId(tagId: number): Equipment[] {
       GROUP BY e.id
       ORDER BY e.name
     `)
-    .all(tagId) as EquipmentRow[];
-  return rows.map(parseTagsRow);
+    .bind(tagId)
+    .all();
+  return (result.results as EquipmentRow[]).map(parseTagsRow);
 }
 
-export function addTagToEquipment(
+export async function addTagToEquipment(
   equipmentId: number,
   tagId: number
-): { success: boolean; error?: string } {
-  const db = getDb();
-  if (!db.prepare("SELECT id FROM equipment WHERE id = ?").get(equipmentId))
-    return { success: false, error: "Equipment not found." };
-  if (!db.prepare("SELECT id FROM tags WHERE id = ?").get(tagId))
-    return { success: false, error: "Tag not found." };
-  db.prepare("INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) VALUES (?, ?)").run(equipmentId, tagId);
-  db.prepare("UPDATE equipment SET updated_at = datetime('now') WHERE id = ?").run(equipmentId);
+): Promise<{ success: boolean; error?: string }> {
+  const db = await getDB();
+  const equipment = await db.prepare("SELECT id FROM equipment WHERE id = ?").bind(equipmentId).first();
+  if (!equipment) return { success: false, error: "Equipment not found." };
+  const tag = await db.prepare("SELECT id FROM tags WHERE id = ?").bind(tagId).first();
+  if (!tag) return { success: false, error: "Tag not found." };
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO equipment_tags (equipment_id, tag_id) VALUES (?, ?)").bind(equipmentId, tagId),
+    db.prepare("UPDATE equipment SET updated_at = datetime('now') WHERE id = ?").bind(equipmentId),
+  ]);
   return { success: true };
 }
 
-export function removeTagFromEquipment(
+export async function removeTagFromEquipment(
   equipmentId: number,
   tagId: number
-): { success: boolean; error?: string } {
-  const db = getDb();
-  db.prepare("DELETE FROM equipment_tags WHERE equipment_id = ? AND tag_id = ?").run(equipmentId, tagId);
-  db.prepare("UPDATE equipment SET updated_at = datetime('now') WHERE id = ?").run(equipmentId);
+): Promise<{ success: boolean; error?: string }> {
+  const db = await getDB();
+  await db.batch([
+    db.prepare("DELETE FROM equipment_tags WHERE equipment_id = ? AND tag_id = ?").bind(equipmentId, tagId),
+    db.prepare("UPDATE equipment SET updated_at = datetime('now') WHERE id = ?").bind(equipmentId),
+  ]);
   return { success: true };
 }
 
@@ -383,89 +353,99 @@ export function removeTagFromEquipment(
 // Checkout helpers
 // ---------------------------------------------------------------------------
 
-export function createCheckout(params: {
+export async function createCheckout(params: {
   equipment_id: number;
   checked_out_by: number | null;
   checked_out_by_name: string;
   expected_return_at?: string;
   notes?: string;
-}): Checkout {
-  const db = getDb();
+  checkout_location?: string;
+}): Promise<Checkout> {
+  const db = await getDB();
 
-  // Guard: reject if already checked out
-  const existing = db
+  const existing = await db
     .prepare("SELECT id FROM checkouts WHERE equipment_id = ? AND returned_at IS NULL")
-    .get(params.equipment_id);
+    .bind(params.equipment_id)
+    .first();
   if (existing) throw new Error("Equipment is already checked out.");
 
-  const result = db
-    .prepare(`
-      INSERT INTO checkouts (equipment_id, checked_out_by, checked_out_by_name, expected_return_at, notes)
-      VALUES (@equipment_id, @checked_out_by, @checked_out_by_name, @expected_return_at, @notes)
-    `)
-    .run({
-      equipment_id: params.equipment_id,
-      checked_out_by: params.checked_out_by ?? null,
-      checked_out_by_name: params.checked_out_by_name,
-      expected_return_at: params.expected_return_at ?? null,
-      notes: params.notes ?? null,
-    });
+  const result = await db
+    .prepare(
+      `INSERT INTO checkouts (equipment_id, checked_out_by, checked_out_by_name, expected_return_at, notes, checkout_location)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      params.equipment_id,
+      params.checked_out_by ?? null,
+      params.checked_out_by_name,
+      params.expected_return_at ?? null,
+      params.notes ?? null,
+      params.checkout_location ?? null
+    )
+    .run();
 
-  db.prepare("UPDATE equipment SET status = 'Checked Out', updated_at = datetime('now') WHERE id = ?").run(
-    params.equipment_id
-  );
+  await db
+    .prepare("UPDATE equipment SET status = 'Checked Out', updated_at = datetime('now') WHERE id = ?")
+    .bind(params.equipment_id)
+    .run();
 
-  return db
+  return (await db
     .prepare("SELECT * FROM checkouts WHERE id = ?")
-    .get(result.lastInsertRowid) as Checkout;
+    .bind(result.meta.last_row_id)
+    .first()) as Checkout;
 }
 
-export function returnCheckout(equipment_id: number): Checkout {
-  const db = getDb();
-  const active = db
+export async function returnCheckout(equipment_id: number): Promise<Checkout> {
+  const db = await getDB();
+  const active = (await db
     .prepare("SELECT * FROM checkouts WHERE equipment_id = ? AND returned_at IS NULL")
-    .get(equipment_id) as Checkout | undefined;
+    .bind(equipment_id)
+    .first()) as Checkout | null;
 
   if (!active) throw new Error("No active checkout found for this equipment.");
 
-  db.prepare(
-    "UPDATE checkouts SET returned_at = datetime('now') WHERE id = ?"
-  ).run(active.id);
+  await db.batch([
+    db.prepare("UPDATE checkouts SET returned_at = datetime('now') WHERE id = ?").bind(active.id),
+    db.prepare("UPDATE equipment SET status = 'Available', updated_at = datetime('now') WHERE id = ?").bind(equipment_id),
+  ]);
 
-  db.prepare(
-    "UPDATE equipment SET status = 'Available', updated_at = datetime('now') WHERE id = ?"
-  ).run(equipment_id);
-
-  return db
+  return (await db
     .prepare("SELECT * FROM checkouts WHERE id = ?")
-    .get(active.id) as Checkout;
+    .bind(active.id)
+    .first()) as Checkout;
 }
-
-// Export getDb for test setup
-export { getDb };
 
 // ---------------------------------------------------------------------------
 // Tag helpers
 // ---------------------------------------------------------------------------
 
-export function getAllTags(): Tag[] {
-  return getDb()
-    .prepare("SELECT * FROM tags ORDER BY name")
-    .all() as Tag[];
+export async function getAllTags(): Promise<Tag[]> {
+  const db = await getDB();
+  const result = await db.prepare("SELECT * FROM tags ORDER BY name").all();
+  return result.results as unknown as Tag[];
 }
 
-export function createTag(name: string): Tag {
-  const db = getDb();
-  const result = db.prepare("INSERT INTO tags (name) VALUES (?)").run(name);
-  return db.prepare("SELECT * FROM tags WHERE id = ?").get(result.lastInsertRowid) as Tag;
+export async function createTag(name: string): Promise<Tag> {
+  const db = await getDB();
+  const result = await db.prepare("INSERT INTO tags (name) VALUES (?)").bind(name).run();
+  return (await db
+    .prepare("SELECT * FROM tags WHERE id = ?")
+    .bind(result.meta.last_row_id)
+    .first()) as Tag;
 }
 
-export function deleteTag(id: number): { success: boolean; error?: string } {
-  const db = getDb();
-  const tag = db.prepare("SELECT id, name FROM tags WHERE id = ?").get(id) as { id: number; name: string } | undefined;
+export async function deleteTag(id: number): Promise<{ success: boolean; error?: string }> {
+  const db = await getDB();
+  const tag = (await db
+    .prepare("SELECT id, name FROM tags WHERE id = ?")
+    .bind(id)
+    .first()) as { id: number; name: string } | null;
   if (!tag) return { success: false, error: "Tag not found." };
-  const inUse = db.prepare("SELECT equipment_id FROM equipment_tags WHERE tag_id = ? LIMIT 1").get(id);
+  const inUse = await db
+    .prepare("SELECT equipment_id FROM equipment_tags WHERE tag_id = ? LIMIT 1")
+    .bind(id)
+    .first();
   if (inUse) return { success: false, error: "Cannot delete a tag that is in use by equipment." };
-  db.prepare("DELETE FROM tags WHERE id = ?").run(id);
+  await db.prepare("DELETE FROM tags WHERE id = ?").bind(id).run();
   return { success: true };
 }

@@ -8,5 +8,5 @@ export async function GET() {
   if (session.user.role !== "admin") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  return NextResponse.json(getAllUsers());
+  return NextResponse.json(await getAllUsers());
 }

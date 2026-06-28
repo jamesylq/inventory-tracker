@@ -1,4 +1,4 @@
-export type Role = "admin" | "viewer";
+export type Role = "admin" | "verified" | "viewer";
 
 export type Condition = "New" | "Good" | "Fair" | "Poor";
 
@@ -17,6 +17,7 @@ export interface User {
   id: number;
   name: string;
   email: string;
+  username: string | null;
   google_id: string | null;
   image: string | null;
   role: Role;
@@ -42,6 +43,7 @@ export interface Equipment {
   checked_out_by_name: string | null;
   checked_out_at: string | null;
   expected_return_at: string | null;
+  checkout_location: string | null;
 }
 
 export interface Checkout {
@@ -53,6 +55,7 @@ export interface Checkout {
   expected_return_at: string | null;
   returned_at: string | null;
   notes: string | null;
+  checkout_location: string | null;
 }
 
 export interface EquipmentDetail extends Omit<Equipment, "active_checkout_id" | "checked_out_by_name" | "checked_out_at" | "expected_return_at"> {
@@ -69,6 +72,7 @@ declare module "next-auth" {
       email?: string | null;
       image?: string | null;
       role: Role;
+      username: string | null;
     };
   }
 }

@@ -12,7 +12,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const { id, equipmentId } = await params;
-  const result = removeTagFromEquipment(Number(equipmentId), Number(id));
+  const result = await removeTagFromEquipment(Number(equipmentId), Number(id));
   if (!result.success)
     return NextResponse.json({ error: result.error }, { status: 409 });
   return NextResponse.json({ success: true });
